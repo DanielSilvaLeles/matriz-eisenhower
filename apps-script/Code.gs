@@ -290,6 +290,41 @@ function apiFailure_(error, message) {
 }
 
 /**
+ * Explica uma resposta sem JSON pelo status, porque cada faixa aponta para
+ * um culpado diferente - antes, tudo era atribuído a desafio do Cloudflare,
+ * inclusive um 502 (que é "a API não respondeu atrás do proxy", nada a ver
+ * com bot). O `<title>` da página de erro (Nginx/Cloudflare, nunca dado do
+ * usuário) vai junto para o log já dizer quem respondeu.
+ */
+function describeNonJson_(status, text) {
+  const match = /<title[^>]*>([^<]*)<\/title>/i.exec(String(text || ''))
+  const title = match ? match[1].replace(/\s+/g, ' ').trim().slice(0, 80) : ''
+  const prefix = 'VPS respondeu HTTP ' + status + ' sem JSON' + (title ? ' ("' + title + '")' : '') + ' - '
+  const challenge = /just a moment|attention required|cloudflare.*(block|challenge)/i.test(title)
+
+  if (challenge || status === 403 || status === 429) {
+    return prefix + 'provável bloqueio do Cloudflare (desafio de bot/WAF), ver api/DEPLOY.md seção 7'
+  }
+  if (status === 502 || status === 504) {
+    return (
+      prefix +
+      'a API não respondeu atrás do proxy: container matriz-api parado/reiniciando ou Nginx sem alcançar 127.0.0.1:5002 ' +
+      '(ver api/DEPLOY.md seção 7, "HTTP 502/504")'
+    )
+  }
+  if (status >= 520 && status <= 527) {
+    return prefix + 'o Cloudflare não alcançou a VPS (servidor/Nginx fora do ar ou SSL da origem), ver api/DEPLOY.md seção 7'
+  }
+  if (status >= 300 && status < 400) {
+    return prefix + 'redirecionamento inesperado: confira MATRIZ_API_URL (https e caminho /matriz)'
+  }
+  if (status === 503) {
+    return prefix + 'serviço indisponível no Nginx/Cloudflare (desafio de bot ou origem fora do ar)'
+  }
+  return prefix + 'erro do Nginx ou de outro proxy no caminho'
+}
+
+/**
  * Uma chamada à API. `muteHttpExceptions` para ler o status de qualquer
  * resposta (em vez de exceção), `followRedirects: false` para um redirect
  * (página de login, desafio do Cloudflare) não ser confundido com resposta
@@ -330,10 +365,7 @@ function callApi_(method, path, payload) {
 
   if (status === 200 && body && body.ok === true) return { ok: true, body: body }
   if (!body || typeof body !== 'object') {
-    return apiFailure_(
-      'server',
-      'VPS respondeu HTTP ' + status + ' sem JSON - provável bloqueio do Cloudflare (desafio de bot/WAF) ou erro do Nginx',
-    )
+    return apiFailure_('server', describeNonJson_(status, response.getContentText()))
   }
   if (status === 401) return apiFailure_('server', 'a API recusou a chave - MATRIZ_API_KEY do script difere da VPS')
   if (status === 409) return { ok: false, error: 'conflict' }
@@ -416,7 +448,16 @@ function testeVps() {
   const healthText = health.getContentText()
   Logger.log('/health → HTTP ' + health.getResponseCode() + ': ' + healthText.slice(0, 200))
   if (health.getResponseCode() !== 200) {
-    Logger.log('✗ /health falhou. HTML na resposta acima = provável Cloudflare/Nginx no caminho (ver api/DEPLOY.md).')
+    let parsed = null
+    try {
+      parsed = JSON.parse(healthText)
+    } catch (error) {
+      parsed = null
+    }
+    Logger.log(
+      '✗ /health falhou: ' +
+        (parsed ? 'a API respondeu, mas com erro (banco fora do ar?)' : describeNonJson_(health.getResponseCode(), healthText)),
+    )
     return false
   }
 

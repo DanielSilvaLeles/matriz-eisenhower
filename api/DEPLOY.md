@@ -135,6 +135,27 @@ editor do Apps Script.
 
 Não liste IPs do Google numa allowlist. São faixas enormes e mudam.
 
+### HTTP 502/504 (ou 52x) não é bloqueio de bot
+
+O `Code.gs` separa as mensagens pelo status. **502/504** quer dizer que um
+proxy (Nginx ou Cloudflare) não conseguiu falar com a API atrás dele. A rede
+de onde o app é aberto não importa, porque quem chama a VPS é o Google.
+
+```bash
+$ docker ps --filter name=matriz-api              # "Up"? ou "Restarting"?
+$ docker logs --tail 50 matriz-api                # DATABASE_URL, migration, Postgres fora
+$ curl -s http://127.0.0.1:5002/matriz/health     # direto no container
+$ curl -s https://api.leles.tec.br/matriz/health  # pelo caminho todo
+$ sudo tail -20 /var/log/nginx/error.log          # "Connection refused ... upstream" = container fora
+```
+
+- **O container não está "Up", ou o `curl` direto falha:** corrija o motivo
+  que aparece no log e rode `docker compose up -d --no-deps matriz-api`.
+- **O `curl` direto funciona e o externo dá 502:** confira se o
+  `location /matriz/` ficou no bloco 443 (seção 4) e o modo de SSL do Cloudflare.
+- **52x (520-527):** o Cloudflare não alcançou a VPS (servidor/Nginx fora do ar
+  ou certificado da origem).
+
 ## 8. Importação dos dados (Fase 4)
 
 1. **Congele o app.** Em cada aparelho, abra o app e toque em "Sincronizar

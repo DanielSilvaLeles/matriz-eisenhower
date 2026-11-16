@@ -187,6 +187,10 @@ const mapped = [
   ['503 do health/banco → server', 503, { ok: false, db: 'down' }, 'server', /banco/],
   ['401 da API (chave errada no script) → server, não unauthorized', 401, { ok: false, error: 'unauthorized' }, 'server', /MATRIZ_API_KEY/],
   ['HTML do Cloudflare (403) → server citando Cloudflare', 403, '<!DOCTYPE html><title>Just a moment...</title>', 'server', /Cloudflare/],
+  ['502 do Nginx (container fora) → server citando o container, não bot', 502, '<html><head><title>502 Bad Gateway</title></head></html>', 'server', /502 Bad Gateway.*container matriz-api/],
+  ['504 sem corpo → server citando o container', 504, '', 'server', /container matriz-api/],
+  ['522 do Cloudflare → origem inalcançável', 522, '<title>api.leles.tec.br | 522: Connection timed out</title>', 'server', /não alcançou a VPS/],
+  ['redirect (302) → confere MATRIZ_API_URL', 302, '', 'server', /MATRIZ_API_URL/],
   ['500 da API → server', 500, { ok: false, error: 'server' }, 'server', /HTTP 500/],
 ]
 for (const [desc, status, body, error, message] of mapped) {

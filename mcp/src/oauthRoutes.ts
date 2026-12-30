@@ -19,7 +19,7 @@ function escapeHtml(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 }
 
-function authorizePage(params: URLSearchParams, error: string | null): string {
+function authorizePage(action: string, params: URLSearchParams, error: string | null): string {
   const hidden = AUTH_FIELDS.map((field) => {
     const value = params.get(field)
     return value === null ? '' : `<input type="hidden" name="${field}" value="${escapeHtml(value)}">`
@@ -33,7 +33,7 @@ button{margin-top:1rem;padding:.6rem 1.2rem;font-size:1rem}.erro{color:#b42318}<
 <h1>Conectar o Claude à Matriz</h1>
 <p>O Claude vai poder ler e criar tarefas e anotações na sua matriz. Digite a frase de acesso para liberar.</p>
 ${message}
-<form method="post" action="/authorize">${hidden}
+<form method="post" action="${escapeHtml(action)}">${hidden}
 <label>Frase de acesso<br><input type="password" name="password" autocomplete="current-password" required autofocus></label>
 <button type="submit">Liberar acesso</button></form></body></html>`
 }
@@ -66,6 +66,7 @@ export function createOAuthRoutes(config: Config, resource: string): OAuthRoutes
   const limiter = new FailureLimiter()
   const usedCodes = new UsedCodes()
   const issuer = config.publicUrl
+  const action = `${config.basePath}/authorize`
 
   /** O cliente só vale enquanto a lista permitida ainda cobrir as URIs dele. */
   function clientRedirects(clientId: string): readonly string[] | null {
@@ -158,11 +159,11 @@ export function createOAuthRoutes(config: Config, resource: string): OAuthRoutes
     const params = req.method === 'POST' ? new URLSearchParams(await readBody(req)) : url.searchParams
     const parsed = parseAuthRequest(params)
     if (typeof parsed === 'string') {
-      sendHtml(res, 400, authorizePage(new URLSearchParams(), parsed))
+      sendHtml(res, 400, authorizePage(action, new URLSearchParams(), parsed))
     } else if (req.method !== 'POST') {
-      sendHtml(res, 200, authorizePage(params, null))
+      sendHtml(res, 200, authorizePage(action, params, null))
     } else if (limiter.isLocked()) {
-      sendHtml(res, 429, authorizePage(params, 'Muitas tentativas erradas. Espere 15 minutos e tente de novo.'))
+      sendHtml(res, 429, authorizePage(action, params, 'Muitas tentativas erradas. Espere 15 minutos e tente de novo.'))
     } else if (secretMatches(params.get('password') ?? '', config.ownerPassword)) {
       const code = signer.sign({
         typ: 'code',
@@ -182,7 +183,7 @@ export function createOAuthRoutes(config: Config, resource: string): OAuthRoutes
     } else {
       limiter.recordFailure()
       console.warn('[matriz-mcp] frase de acesso errada na tela de autorização')
-      sendHtml(res, 401, authorizePage(params, 'Frase de acesso incorreta.'))
+      sendHtml(res, 401, authorizePage(action, params, 'Frase de acesso incorreta.'))
     }
   }
 

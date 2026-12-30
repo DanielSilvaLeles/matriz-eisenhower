@@ -4,7 +4,7 @@ Deixa o Claude (claude.ai, app e Claude Duet) ler e criar tarefas e anotações
 na Matriz, como **conector personalizado**.
 
 ```
-Claude (nuvem da Anthropic) → matriz-mcp.leles.tec.br/mcp → matriz-mcp (VPS) → matriz-api → PostgreSQL
+Claude (nuvem da Anthropic) → mcp.leles.tec.br/matriz/mcp → matriz-mcp (VPS) → matriz-api → PostgreSQL
 ```
 
 A chamada sai da nuvem da Anthropic, não da rede da empresa, então o bloqueio
@@ -48,6 +48,20 @@ registro dinâmico de cliente (DCR), PKCE S256 obrigatório e refresh token.
 3. O Claude troca o código por um token de 1 hora e um refresh de 30 dias, e
    renova sozinho.
 
+**Endereço com caminho.** O host `mcp.leles.tec.br` é para vários servidores
+MCP, um caminho por servidor (este é `/matriz`). O servidor lê o caminho de
+`MCP_PUBLIC_URL` e publica os metadados no lugar que as RFCs mandam para um
+emissor com caminho: `/.well-known/oauth-protected-resource/matriz/mcp` e
+`/.well-known/oauth-authorization-server/matriz`. A raiz do host
+(`/.well-known/...` sem caminho) não pertence a nenhum servidor.
+
+**Endereço com caminho.** O host `mcp.leles.tec.br` é para vários servidores
+MCP, um caminho por servidor (este é `/matriz`). O servidor lê o caminho de
+`MCP_PUBLIC_URL` e publica os metadados no lugar que as RFCs mandam para um
+emissor com caminho: `/.well-known/oauth-protected-resource/matriz/mcp` e
+`/.well-known/oauth-authorization-server/matriz`. A raiz do host
+(`/.well-known/...` sem caminho) não pertence a nenhum servidor.
+
 Sem banco de tokens: tudo é assinado com HMAC (`MATRIZ_MCP_TOKEN_SECRET`).
 **Para desconectar tudo, troque esse segredo** e reinicie o container. Cinco
 frases erradas em 15 minutos travam a tela por 15 minutos.
@@ -80,8 +94,8 @@ e `MCP_E2E_API_KEY` para rodar também `test/realApi.test.ts`. O workflow
 
 Nada aqui mexe na API, no banco ou nos outros containers.
 
-1. **DNS:** registro `matriz-mcp` no Cloudflare, proxy ligado. Precisa ser um
-   host próprio: o Claude procura os metadados do OAuth na raiz do host.
+1. **DNS:** registro `mcp` no Cloudflare (`mcp.leles.tec.br`), apontando para a
+   VPS. É o host de todos os servidores MCP; a Matriz fica em `/matriz`.
 2. **Segredos:** acrescente ao `/home/apps/.env` as duas linhas de
    `mcp/.env.example`, com valores gerados na hora.
 3. **Compose:** cole `mcp/deploy/docker-compose.snippet.yml` em `services:` e suba:
@@ -90,18 +104,26 @@ Nada aqui mexe na API, no banco ou nos outros containers.
    $ cd /home/apps && docker compose config --quiet && docker compose build matriz-mcp && docker compose up -d --no-deps matriz-mcp
    $ curl -s http://127.0.0.1:5003/health    # {"ok":true}
    ```
-4. **Nginx + certificado:** `mcp/deploy/nginx-site.conf` (comandos no cabeçalho).
+4. **Nginx + certificado:** `mcp/deploy/nginx-mcp.leles.tec.br.conf` (comandos no cabeçalho).
    ```bash
-   $ curl -s https://matriz-mcp.leles.tec.br/.well-known/oauth-authorization-server
-   $ curl -s -o /dev/null -w "%{http_code}\n" -X POST https://matriz-mcp.leles.tec.br/mcp   # 401
+   $ curl -s https://mcp.leles.tec.br/.well-known/oauth-authorization-server/matriz
+   $ curl -s https://mcp.leles.tec.br/.well-known/oauth-protected-resource/matriz/mcp
+   $ curl -s -o /dev/null -w "%{http_code}\n" -X POST https://mcp.leles.tec.br/matriz/mcp   # 401
    ```
-5. **Cloudflare:** os servidores da Anthropic parecem robô para o Bot Fight
-   Mode, como o Apps Script (ver `api/DEPLOY.md`, seção 7). Crie uma regra
-   **Skip** para `http.host eq "matriz-mcp.leles.tec.br"`. O caminho continua
-   protegido pelo OAuth.
+5. **Cloudflare:** duas regras para o host `mcp.leles.tec.br`, que valem para
+   todos os servidores MCP de uma vez:
+   - **Sem cache:** Caching → Cache Rules → `http.host eq "mcp.leles.tec.br"` →
+     *Bypass cache*. Metadados e tokens nunca podem sair de um cache.
+   - **Fora da checagem de robôs:** os servidores da Anthropic parecem robô
+     (o mesmo problema do Apps Script, `api/DEPLOY.md` seção 7). WAF → Custom
+     rules → `http.host eq "mcp.leles.tec.br"` → **Skip**, marcando *Managed
+     rules*, *Rate limiting* e *Super Bot Fight Mode*. No plano Free, o **Bot
+     Fight Mode** não aceita exceção por regra: desligue-o (Security → Bots) ou
+     deixe o registro `mcp` em DNS-only (nuvem cinza), o que expõe o IP da VPS
+     nesse nome. Os caminhos continuam protegidos pelo OAuth.
 6. **Conectar:** no Claude, Configurações → Conectores (no Claude Duet,
    Settings → Plugins) → *Add custom connector*, URL
-   `https://matriz-mcp.leles.tec.br/mcp`. A tela da frase de acesso abre no
+   `https://mcp.leles.tec.br/matriz/mcp`. A tela da frase de acesso abre no
    navegador.
 
 **Desligar:** `docker compose stop matriz-mcp`. A matriz continua igual.

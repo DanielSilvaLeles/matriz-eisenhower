@@ -19,6 +19,7 @@ const REDIRECT = 'https://claude.ai/api/mcp/auth_callback'
 let fake: FakeApi
 let server: Server
 let base: string
+let origin: string
 
 before(async () => {
   fake = await startFakeApi()
@@ -27,7 +28,9 @@ before(async () => {
   await new Promise<void>((resolve) => {
     server.listen(0, '127.0.0.1', resolve)
   })
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  // Como em produção: um host para vários servidores MCP, este em /matriz.
+  base = `${origin}/matriz`
   const config = loadConfig({
     MCP_PUBLIC_URL: base,
     MATRIZ_API_URL: fake.url,
@@ -79,7 +82,9 @@ async function connect(): Promise<{ access: string; refresh: string; clientId: s
   }
   const page = await fetch(`${base}/authorize?${new URLSearchParams(auth)}`)
   assert.equal(page.status, 200)
-  assert.match(await page.text(), /Frase de acesso/u)
+  const html = await page.text()
+  assert.match(html, /Frase de acesso/u)
+  assert.match(html, /action="\/matriz\/authorize"/u)
 
   const ok = await form('/authorize', { ...auth, password: PASSWORD })
   assert.equal(ok.status, 302)
@@ -124,11 +129,22 @@ describe('servidor MCP da matriz', () => {
   it('sem token: 401 apontando para os metadados (é assim que o Claude descobre o OAuth)', async () => {
     const res = await fetch(`${base}/mcp`, { method: 'POST', body: '{}' })
     assert.equal(res.status, 401)
-    assert.match(res.headers.get('www-authenticate') ?? '', /resource_metadata="http:\/\/127\.0\.0\.1:\d+\/\.well-known\/oauth-protected-resource"/u)
-    const meta = (await (await fetch(`${base}/.well-known/oauth-protected-resource`)).json()) as { authorization_servers: string[] }
+    const metadataUrl = `${origin}/.well-known/oauth-protected-resource/matriz/mcp`
+    assert.equal(res.headers.get('www-authenticate'), `Bearer resource_metadata="${metadataUrl}"`)
+    const meta = (await (await fetch(metadataUrl)).json()) as { resource: string; authorization_servers: string[] }
+    assert.equal(meta.resource, `${base}/mcp`)
     assert.deepEqual(meta.authorization_servers, [base])
-    const as = (await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json()) as { code_challenge_methods_supported: string[] }
+    // RFC 8414 com caminho: o caminho do emissor vai DEPOIS do .well-known.
+    const as = (await (await fetch(`${origin}/.well-known/oauth-authorization-server/matriz`)).json()) as {
+      issuer: string
+      authorization_endpoint: string
+      code_challenge_methods_supported: string[]
+    }
+    assert.equal(as.issuer, base)
+    assert.equal(as.authorization_endpoint, `${base}/authorize`)
     assert.deepEqual(as.code_challenge_methods_supported, ['S256'])
+    assert.equal((await fetch(`${origin}/.well-known/oauth-authorization-server`)).status, 404, 'a raiz do host não é deste servidor')
+    assert.equal((await fetch(`${origin}/mcp`, { method: 'POST' })).status, 404, 'fora do caminho, nada responde')
   })
 
   it('recusa registrar retorno que não seja o do Claude', async () => {

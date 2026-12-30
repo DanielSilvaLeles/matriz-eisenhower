@@ -6,8 +6,16 @@
 export interface Config {
   readonly port: number
   readonly host: string
-  /** Endereço público, sem barra no fim: emissor do OAuth e base do `/mcp`. */
+  /**
+   * Endereço público, sem barra no fim: emissor do OAuth e base do `/mcp`.
+   * Pode ter caminho (ex.: https://mcp.leles.tec.br/matriz - um host para
+   * vários servidores MCP, um caminho por servidor).
+   */
   readonly publicUrl: string
+  /** Origem do endereço público (https://mcp.leles.tec.br). */
+  readonly publicOrigin: string
+  /** Caminho do endereço público ('/matriz', ou '' na raiz do host). */
+  readonly basePath: string
   /** API da matriz (api/) na rede interna do compose, ex.: http://matriz-api:5002/matriz */
   readonly apiUrl: string
   readonly apiKey: string
@@ -50,7 +58,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const port = Number(env['PORT'] ?? '5003')
   if (!Number.isInteger(port) || port <= 0) problems.push('PORT inválida')
+  if (/[?#]/u.test(publicUrl)) problems.push('MCP_PUBLIC_URL não pode ter ? nem #')
   if (problems.length > 0) throw new Error(`configuração inválida: ${problems.join('; ')}`)
+  const parsedUrl = new URL(publicUrl)
 
   const redirects = (env['MCP_ALLOWED_REDIRECT_URIS'] ?? '')
     .split(',')
@@ -61,6 +71,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port,
     host: env['HOST'] ?? '0.0.0.0',
     publicUrl,
+    publicOrigin: parsedUrl.origin,
+    basePath: parsedUrl.pathname.replace(/\/+$/u, ''),
     apiUrl,
     apiKey,
     ownerPassword,

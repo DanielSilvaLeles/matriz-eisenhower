@@ -1,14 +1,18 @@
 /**
- * Rotas do servidor (todas na raiz do host próprio, ex.
- * https://matriz-mcp.leles.tec.br - ver README.md sobre o porquê):
+ * Rotas, com BASE = caminho de MCP_PUBLIC_URL (ex.: /matriz em
+ * https://mcp.leles.tec.br/matriz - um host para vários servidores MCP):
  *
- *   GET  /health                                      sem auth
- *   GET  /.well-known/oauth-protected-resource[/mcp]  RFC 9728
- *   GET  /.well-known/oauth-authorization-server      RFC 8414
- *   POST /register                                    DCR (RFC 7591)
- *   GET  /authorize → tela da frase;  POST /authorize → código
- *   POST /token                                       código/refresh → tokens
- *   POST /mcp                                         MCP (HTTP streamable, sem sessão)
+ *   GET  BASE/health                                       sem auth
+ *   GET  /.well-known/oauth-protected-resource BASE/mcp    RFC 9728 (caminho inserido)
+ *   GET  /.well-known/oauth-authorization-server BASE      RFC 8414 (caminho inserido)
+ *   POST BASE/register                                     DCR (RFC 7591)
+ *   GET  BASE/authorize → tela da frase;  POST → código
+ *   POST BASE/token                                        código/refresh → tokens
+ *   POST BASE/mcp                                          MCP (HTTP streamable, sem sessão)
+ *
+ * Os metadados também respondem em BASE/.well-known/... (clientes antigos
+ * procuram ali). Os da raiz do host (/.well-known/... sem caminho) ficam para
+ * o Nginx decidir: o host é compartilhado entre servidores MCP.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
@@ -20,8 +24,17 @@ import { buildServer } from './tools.ts'
 
 export function createHandler(config: Config, api: MatrizApi) {
   const issuer = config.publicUrl
+  const base = config.basePath
   const resource = `${issuer}/mcp`
+  const resourceMetadataUrl = `${config.publicOrigin}/.well-known/oauth-protected-resource${base}/mcp`
   const oauth = createOAuthRoutes(config, resource)
+  const resourceMetadataPaths = new Set([
+    `/.well-known/oauth-protected-resource${base}/mcp`,
+    `/.well-known/oauth-protected-resource${base}`,
+    `${base}/.well-known/oauth-protected-resource`,
+    `${base}/.well-known/oauth-protected-resource/mcp`,
+  ])
+  const authServerPaths = new Set([`/.well-known/oauth-authorization-server${base}`, `${base}/.well-known/oauth-authorization-server`])
 
   const protectedResource = {
     resource,
@@ -45,7 +58,7 @@ export function createHandler(config: Config, api: MatrizApi) {
   async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (!oauth.isAuthorized(req)) {
       sendJson(res, 401, { error: 'invalid_token' }, {
-        'WWW-Authenticate': `Bearer resource_metadata="${issuer}/.well-known/oauth-protected-resource"`,
+        'WWW-Authenticate': `Bearer resource_metadata="${resourceMetadataUrl}"`,
       })
       return
     }
@@ -74,18 +87,32 @@ export function createHandler(config: Config, api: MatrizApi) {
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost')
-    const path = url.pathname.replace(/\/+$/u, '') || '/'
+    const full = url.pathname.replace(/\/+$/u, '') || '/'
     const method = req.method ?? 'GET'
 
+    // /health também na raiz: é o que o HEALTHCHECK do Docker chama, sem saber o caminho público.
+    if (method === 'GET' && full === '/health') {
+      sendJson(res, 200, { ok: true })
+      return
+    }
+    if (method === 'GET' && resourceMetadataPaths.has(full)) {
+      sendJson(res, 200, protectedResource)
+      return
+    }
+    if (method === 'GET' && authServerPaths.has(full)) {
+      sendJson(res, 200, authServer)
+      return
+    }
+    if (full !== base && !full.startsWith(`${base}/`)) {
+      sendJson(res, 404, { error: 'not_found' })
+      return
+    }
+    const path = full.slice(base.length) || '/'
     if (path === '/mcp') await handleMcp(req, res)
     else if (path === '/register' && method === 'POST') await oauth.register(req, res)
     else if (path === '/authorize' && (method === 'GET' || method === 'POST')) await oauth.authorize(req, res, url)
     else if (path === '/token' && method === 'POST') await oauth.token(req, res)
-    else if (method !== 'GET') sendJson(res, 404, { error: 'not_found' })
-    else if (path === '/health') sendJson(res, 200, { ok: true })
-    else if (path === '/.well-known/oauth-protected-resource' || path === '/.well-known/oauth-protected-resource/mcp') {
-      sendJson(res, 200, protectedResource)
-    } else if (path === '/.well-known/oauth-authorization-server') sendJson(res, 200, authServer)
+    else if (path === '/health' && method === 'GET') sendJson(res, 200, { ok: true })
     else sendJson(res, 404, { error: 'not_found' })
   }
 

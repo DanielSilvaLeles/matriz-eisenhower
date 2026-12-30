@@ -9,7 +9,8 @@
     container_name: matriz-mcp
     restart: unless-stopped
     environment:
-      MCP_PUBLIC_URL: https://matriz-mcp.leles.tec.br
+      # Um host para vários servidores MCP, um caminho por servidor.
+      MCP_PUBLIC_URL: https://mcp.leles.tec.br/matriz
       # Rede interna do compose: o MCP nunca passa pela internet para falar com a API.
       MATRIZ_API_URL: http://matriz-api:5002/matriz
       MATRIZ_API_KEY: ${MATRIZ_API_KEY}

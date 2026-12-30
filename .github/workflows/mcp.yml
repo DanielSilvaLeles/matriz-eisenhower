@@ -1,0 +1,52 @@
+name: Servidor MCP
+
+# Testa o servidor MCP (mcp/) contra a API de verdade (api/) e um Postgres 15.
+# Só testa: a publicação na VPS é manual (mcp/README.md), de propósito.
+on:
+  push:
+    branches: [main, master]
+    paths: ['mcp/**', 'src/domain/**', 'api/src/**', '.github/workflows/mcp.yml']
+  pull_request:
+    paths: ['mcp/**', 'src/domain/**', 'api/src/**', '.github/workflows/mcp.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testar:
+    name: Testes do servidor MCP
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: matriz
+          POSTGRES_PASSWORD: teste
+          POSTGRES_DB: matriz_mcp
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U matriz" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TZ: America/Sao_Paulo
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      # Raiz: os testes usam o zod do front (src/domain/schema.ts). api/: a API de verdade.
+      - run: npm ci
+      - run: npm ci --prefix api
+      - run: npm ci --prefix mcp
+
+      - name: Testes (API de mentira + API de verdade com Postgres)
+        run: |
+          KEY=$(openssl rand -hex 32)
+          DATABASE_URL=postgres://matriz:teste@localhost:5432/matriz_mcp MATRIZ_API_KEY=$KEY PORT=5002 \
+            node api/src/server.ts > api-mcp.log 2>&1 &
+          for i in $(seq 1 20); do curl -sf http://127.0.0.1:5002/matriz/health && break; sleep 1; done
+          MCP_E2E_API_URL=http://127.0.0.1:5002/matriz MCP_E2E_API_KEY=$KEY npm test --prefix mcp
+          cat api-mcp.log

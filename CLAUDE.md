@@ -13,6 +13,7 @@ comandos, convenções e decisões de arquitetura.
 | `npm run typecheck` | `tsc --build --force` (ver nota abaixo — **não** `tsc --noEmit`) |
 | `npm test` | Vitest (domínio, banco, tema, contraste dos tokens) |
 | `npm run test:gas` | Harness Node (`apps-script/test/harness.mjs` + `proxy.mjs`) que simula os globais do Apps Script e roda `Code.gs` de verdade, sem precisar publicar nada. `proxy.mjs` com `PROXY_E2E_API_URL`/`PROXY_E2E_API_KEY` chama a API real |
+| `npm test --prefix mcp` | Testes do servidor MCP (`mcp/`), contra uma API de mentira; com `MCP_E2E_API_URL`/`MCP_E2E_API_KEY`, também contra a API real (ver `mcp/README.md`) |
 | `npm test --prefix api` | Testes da API da VPS (`api/`); os de banco precisam de `TEST_DATABASE_URL` (Postgres 15 descartável, ver `api/README.md`) e são pulados sem ela |
 | `npm run build` | Build de produção em `dist/` |
 | `npm run preview` | Serve o `dist/` em `http://localhost:4173/matriz-eisenhower/` |
@@ -101,6 +102,8 @@ apps-script/  backend no Google Apps Script (Code.gs + README.md de publicação
 api/          API da VPS (Node 24 + pg, sem build) chamada só pelo Apps Script em modo proxy
   migrations/ schema versionado do Postgres;  deploy/  compose, SQL, Nginx
   scripts/import.ts  importa o matriz.json do Drive (idempotente, preserva a revisão)
+mcp/          servidor MCP (conector personalizado do Claude) na VPS: fala só com api/,
+              reusa src/domain; OAuth de um usuário com frase de acesso - ver mcp/README.md
 ```
 
 Regra de ouro: **toda regra de domínio é função pura em `src/domain`**. A UI e o

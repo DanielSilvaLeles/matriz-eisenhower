@@ -1,0 +1,7 @@
+# O contexto é a raiz do repositório: manda para o build só o que a imagem usa.
+*
+!mcp/package.json
+!mcp/package-lock.json
+!mcp/src/**
+!src/domain/**
+src/domain/**/*.test.ts

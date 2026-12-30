@@ -36,6 +36,9 @@ jobs:
       # referencia api/tsconfig.json e precisa dos tipos do `pg` instalados.
       - run: npm ci --prefix api
 
+      # mcp/ (servidor MCP) idem: o typecheck da raiz precisa dos tipos do SDK do MCP.
+      - run: npm ci --prefix mcp
+
       - name: Lint
         run: npm run lint
 

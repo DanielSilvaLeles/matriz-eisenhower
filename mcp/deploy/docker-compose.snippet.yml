@@ -1,0 +1,31 @@
+# Trecho para ACRESCENTAR em /home/apps/docker-compose.yml, dentro de `services:`,
+# logo depois do `matriz-api`. Não altera nenhum serviço existente.
+
+  matriz-mcp:
+    build:
+      # Raiz do repositório: a imagem leva src/domain (regras do app) junto.
+      context: ./matriz-eisenhower
+      dockerfile: mcp/Dockerfile
+    container_name: matriz-mcp
+    restart: unless-stopped
+    environment:
+      MCP_PUBLIC_URL: https://matriz-mcp.leles.tec.br
+      # Rede interna do compose: o MCP nunca passa pela internet para falar com a API.
+      MATRIZ_API_URL: http://matriz-api:5002/matriz
+      MATRIZ_API_KEY: ${MATRIZ_API_KEY}
+      MCP_OWNER_PASSWORD: ${MATRIZ_MCP_OWNER_PASSWORD}
+      MCP_TOKEN_SECRET: ${MATRIZ_MCP_TOKEN_SECRET}
+      PORT: "5003"
+      TZ: America/Sao_Paulo
+    # Só o Nginx da própria VPS alcança a porta - nunca exposta para fora.
+    ports:
+      - "127.0.0.1:5003:5003"
+    depends_on:
+      - matriz-api
+    networks:
+      - app-network
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
